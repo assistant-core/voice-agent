@@ -6,7 +6,7 @@
 </picture>
 
 [![CI](https://github.com/assistant-core/voice-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/assistant-core/voice-agent/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/assistant-core/voice-agent?logo=go&logoColor=white)](go.mod)
+[![Go](https://img.shields.io/github/go-mod/go-version/assistant-core/voice-agent?logo=go&logoColor=white&cacheSeconds=86400)](go.mod)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Voice API](https://img.shields.io/badge/protocol-%2Fv1%2Fvoice-6a4ce2)](https://docs.assistantcore.com/en/developers/voice-api)
 
