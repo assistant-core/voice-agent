@@ -463,6 +463,27 @@ func TestUpstreamFailureKeepsTheCall(t *testing.T) {
 	c.until("pong")
 }
 
+func TestUnheardReplyIsForgotten(t *testing.T) {
+	h := newHarness(t, nil)
+	h.upstream.set(func() { h.upstream.audio, h.upstream.endless = 0, true })
+	c := h.call(nil, "")
+	c.send(map[string]any{"type": "input_text.create", "text": "Một"})
+	c.until("response.text.delta")
+	h.upstream.set(func() { h.upstream.audio, h.upstream.endless = 20*time.Millisecond, false })
+	c.send(map[string]any{"type": "response.cancel"})
+	if completed := c.until("response.completed"); completed["status"] != "cancelled" || completed["text"] != nil {
+		t.Errorf("completed %v", completed)
+	}
+	c.send(map[string]any{"type": "input_text.create", "text": "Hai"})
+	c.until("response.completed")
+	h.upstream.set(func() {
+		messages := h.upstream.prompts[1]
+		if got := roles(messages); got != "system user" || messages[1].Content != "Một\nHai" {
+			t.Errorf("prompt %v", messages)
+		}
+	})
+}
+
 func TestRecognitionReconnects(t *testing.T) {
 	h := newHarness(t, nil)
 	h.upstream.set(func() { h.upstream.dropSTT, h.upstream.transcripts = true, []string{"Alo"} })

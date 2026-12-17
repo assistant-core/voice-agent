@@ -41,6 +41,8 @@ var lines = map[string][]string{
 		"Kể cho mình nghe một câu chuyện ngắn về một chú mèo nhé.",
 		"Mình vừa mua cái áo giá hai trăm năm mươi nghìn đồng, bạn thấy có đắt không?",
 		"Thôi mình đi ngủ đây, chúc bạn ngủ ngon.",
+		// Digits: are they read out in the right language?
+		"Hẹn bạn lúc 7:30 ngày 17/12, vé giá 250.000 đồng nhé.",
 	},
 	"en": {
 		"Hi Mochi, how are you today?",
@@ -48,6 +50,7 @@ var lines = map[string][]string{
 		"Tell me a short story about a cat.",
 		"I just paid twenty five dollars for a shirt. Is that a lot?",
 		"I'm going to bed now, good night.",
+		"Let's meet at 7:30 on 12/17, tickets are $25.",
 	},
 }
 
@@ -213,6 +216,8 @@ func (p *probe) recognize(ctx context.Context, client xai.Client, language strin
 		fmt.Println("stt  finalize on silence gets no answer")
 	}
 
+	// The server relies on word times counting from the start of the stream.
+	previous := 0.0
 	for i, audio := range voices {
 		if err := errors.Join(send(audio), send(quiet(turnSilence))); err != nil {
 			return err
@@ -238,6 +243,14 @@ func (p *probe) recognize(ctx context.Context, client xai.Client, language strin
 			}
 			p.add("stt: finalize to transcript", r.at.Sub(finalized))
 			fmt.Printf("stt  %4d ms  said: %s\n              heard: %s\n", r.at.Sub(finalized).Milliseconds(), sentences[i], r.Text)
+			if len(r.Words) > 0 {
+				first := r.Words[0].Start
+				fmt.Printf("              words from %.2f s, utterance %.2f-%.2f s\n", first, r.Start, r.End)
+				if first <= previous {
+					fmt.Println("              WARNING: word times do not count from the start of the stream")
+				}
+				previous = first
+			}
 		case <-time.After(5 * time.Second):
 			fmt.Printf("stt  no transcript in 5 s: %s\n", sentences[i])
 		}

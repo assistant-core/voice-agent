@@ -24,10 +24,16 @@ type Conversation struct {
 	used     time.Time
 }
 
+// add appends a message. What the user says after a reply that was never heard
+// joins what they said before it, so that the roles keep alternating.
 func (c *Conversation) add(role, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.messages = append(c.messages, deepseek.Message{Role: role, Content: text})
+	if last := len(c.messages) - 1; role == "user" && last >= 0 && c.messages[last].Role == "user" {
+		c.messages[last].Content += "\n" + text
+	} else {
+		c.messages = append(c.messages, deepseek.Message{Role: role, Content: text})
+	}
 	if extra := len(c.messages) - maxMessages; extra > 0 {
 		c.messages = append([]deepseek.Message(nil), c.messages[extra:]...)
 	}
