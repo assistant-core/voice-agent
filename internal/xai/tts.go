@@ -97,7 +97,8 @@ func (t *TTS) ensure(ctx context.Context) error {
 		"codec":       {"pcm"},
 		"sample_rate": {"24000"},
 		// text_normalization stays off: it adds about 200 ms, and the voice
-		// reads numbers, dates and prices well without it.
+		// reads numbers, dates and prices well without it. The levels of
+		// optimize_streaming_latency made no measurable difference.
 	})
 	if err != nil {
 		return err
@@ -311,6 +312,8 @@ func (c *ttsConn) stop(err error) error {
 	return err
 }
 
+// interrupt cancels everything sent so far, queued sentences included: the
+// service confirms with one audio.clear after the last of it.
 func (c *ttsConn) interrupt() {
 	c.clearing = true
 	if err := write(c.ctx, c.conn, websocket.MessageText, []byte(`{"type":"text.clear"}`)); err != nil {

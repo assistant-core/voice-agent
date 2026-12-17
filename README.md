@@ -95,9 +95,9 @@ client                      character-server                     providers
   WebSocket with a token that works once, for two minutes.
 - **Call** (`internal/voice/session.go`): one goroutine owns the state of a call
   and everything else sends it events.
-- **Turns** (`internal/voice/turn.go`): 500 ms of silence ends a turn. Speaking
-  again before the transcript arrives continues the same turn. While the
-  character talks, it takes 500 ms of speech to interrupt, so a cough does not.
+- **Turns** (`internal/voice/turn.go`): 500 ms of silence ends a turn. If you
+  speak again before the answer is heard, it is dropped and the next one covers
+  both parts. While the character talks, it takes 500 ms of speech to interrupt, so a cough does not.
 - **Preparing the answer**: after 160 ms of silence the server already asks for
   the transcript, the model and the voice. If the silence lasts, the answer is
   well on its way; if you go on talking, it is dropped and the client never

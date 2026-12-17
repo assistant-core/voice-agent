@@ -362,6 +362,21 @@ func (p *probe) converse(ctx context.Context, server, key string, rounds int, vo
 			break
 		}
 	}
+	// Nothing of the interrupted story may leak into the next replies.
+	for _, again := range []bool{false, true} {
+		if again {
+			time.Sleep(time.Until(playing) + time.Second)
+			speech <- voices[0]
+		}
+		reply, err := await(events, "response.completed")
+		if err != nil {
+			return err
+		}
+		<-spoken
+		length := time.Duration(reply.audio/2) * time.Second / 24000
+		fmt.Printf("after the interruption\nyou    %s\nMochi  %s\n       (%s, %.1f s of speech)\n", reply.transcript, reply.Text, reply.Status, length.Seconds())
+		playing = reply.firstAudio.Add(length)
+	}
 	return conn.Close(websocket.StatusNormalClosure, "client_closed")
 }
 
