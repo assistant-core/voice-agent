@@ -1,6 +1,6 @@
-// Command character-server is the voice backend of character-web and
-// character-ios: voice activity detection, xAI speech recognition, a DeepSeek
-// chat model and xAI speech, behind the /v1/voice protocol.
+// Command voice-agent is a self-hosted voice server: voice activity detection,
+// xAI speech recognition, a DeepSeek chat model and xAI speech, behind the
+// /v1/voice protocol.
 package main
 
 import (
@@ -17,11 +17,11 @@ import (
 
 	"github.com/zserge/govad"
 
-	"github.com/assistant-core/character-server/internal/api"
-	"github.com/assistant-core/character-server/internal/config"
-	"github.com/assistant-core/character-server/internal/deepseek"
-	"github.com/assistant-core/character-server/internal/voice"
-	"github.com/assistant-core/character-server/internal/xai"
+	"github.com/assistant-core/voice-agent/internal/api"
+	"github.com/assistant-core/voice-agent/internal/config"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/voice"
+	"github.com/assistant-core/voice-agent/internal/xai"
 )
 
 //go:embed persona.md

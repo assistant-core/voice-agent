@@ -17,8 +17,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/assistant-core/character-server/internal/deepseek"
-	"github.com/assistant-core/character-server/internal/voice"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/voice"
 )
 
 const (

@@ -38,7 +38,7 @@ jobs:
 
   image:
     # Pull requests only check that the image builds; main also publishes it
-    # as ghcr.io/assistant-core/character-server:{main,sha-…}.
+    # as ghcr.io/assistant-core/voice-agent:{main,sha-…}.
     needs: quality
     runs-on: ubuntu-latest
     permissions:

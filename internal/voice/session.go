@@ -13,8 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/assistant-core/character-server/internal/deepseek"
-	"github.com/assistant-core/character-server/internal/xai"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/xai"
 )
 
 const (
@@ -53,7 +53,7 @@ type Engine struct {
 	Chat    *deepseek.Client
 	Voice   string
 	Persona string
-	// Greeting is what the character says first in a language; "" for nothing.
+	// Greeting is what the agent says first in a language; "" for nothing.
 	Greeting func(language string) string
 	// NewVAD returns the speech probability function of one call, for frames
 	// of 512 samples at 16 kHz.

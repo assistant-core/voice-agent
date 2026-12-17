@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/assistant-core/character-server/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
 )
 
 const (

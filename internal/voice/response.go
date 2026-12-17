@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/assistant-core/character-server/internal/deepseek"
-	"github.com/assistant-core/character-server/internal/xai"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/xai"
 )
 
 // replyTimeout bounds one reply, from the model request to the last audio.

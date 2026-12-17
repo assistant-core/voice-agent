@@ -1,4 +1,4 @@
-module github.com/assistant-core/character-server
+module github.com/assistant-core/voice-agent
 
 go 1.27
 

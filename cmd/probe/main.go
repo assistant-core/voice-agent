@@ -22,9 +22,9 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/assistant-core/character-server/internal/config"
-	"github.com/assistant-core/character-server/internal/deepseek"
-	"github.com/assistant-core/character-server/internal/xai"
+	"github.com/assistant-core/voice-agent/internal/config"
+	"github.com/assistant-core/voice-agent/internal/deepseek"
+	"github.com/assistant-core/voice-agent/internal/xai"
 )
 
 const (
@@ -55,7 +55,7 @@ var lines = map[string][]string{
 }
 
 func main() {
-	server := flag.String("server", "", "URL of a running character-server; empty times the providers")
+	server := flag.String("server", "", "URL of a running voice-agent; empty times the providers")
 	rounds := flag.Int("rounds", 2, "times to go through the test sentences")
 	flag.Parse()
 	if err := run(*server, *rounds); err != nil {

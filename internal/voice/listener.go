@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/assistant-core/character-server/internal/xai"
+	"github.com/assistant-core/voice-agent/internal/xai"
 )
 
 const (
