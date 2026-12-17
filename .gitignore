@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+/character-server
+/probe
+/dist
+*.log
+*.pcm
+*.wav
+coverage.out
+.claude
+.DS_Store
