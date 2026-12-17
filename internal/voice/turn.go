@@ -15,9 +15,10 @@ const (
 	// that a cough or an "uh-huh" does not cut it off.
 	startFrames     = 3
 	interruptFrames = 16
-	// Silence that ends a turn, about 500 ms. Long before that, after 160 ms,
-	// the answer is prepared in case the turn is over.
-	stopFrames  = 16
+	// Silence that ends a turn, about 700 ms. Long before that, after 160 ms,
+	// the answer is prepared in case the turn is over. It takes longer than the
+	// rest of the silence, so a patient limit does not make replies slower.
+	stopFrames  = 22
 	pauseFrames = 5
 	// A shorter gap does not restart the count towards a new turn.
 	gapFrames = 4

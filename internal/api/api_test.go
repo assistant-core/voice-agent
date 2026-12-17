@@ -160,7 +160,7 @@ func (c *client) speak(loud bool, length time.Duration) {
 // turn says something and stops.
 func (c *client) turn() {
 	c.speak(true, 800*time.Millisecond)
-	c.speak(false, 800*time.Millisecond)
+	c.speak(false, time.Second)
 }
 
 func (c *client) next() (map[string]any, error) {
@@ -391,7 +391,7 @@ func TestPauseContinuesTheTurn(t *testing.T) {
 	close(hold)
 	h.upstream.set(func() { h.upstream.hold = nil })
 	time.Sleep(100 * time.Millisecond)
-	c.speak(false, 800*time.Millisecond)
+	c.speak(false, time.Second)
 	if got := c.until("transcript.completed")["transcript"]; got != "Hôm nay trời đẹp quá" {
 		t.Errorf("transcript %q", got)
 	}
@@ -424,7 +424,7 @@ func TestAnswerIsPreparedDuringSilence(t *testing.T) {
 	c.speak(true, 800*time.Millisecond)
 	c.speak(false, 280*time.Millisecond)
 	waitFor(2)
-	c.speak(false, 400*time.Millisecond)
+	c.speak(false, 600*time.Millisecond)
 	if got := c.until("transcript.completed")["transcript"]; got != "Mình thích màu đỏ." {
 		t.Errorf("transcript %q", got)
 	}

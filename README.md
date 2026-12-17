@@ -95,7 +95,7 @@ client                      character-server                     providers
   WebSocket with a token that works once, for two minutes.
 - **Call** (`internal/voice/session.go`): one goroutine owns the state of a call
   and everything else sends it events.
-- **Turns** (`internal/voice/turn.go`): 500 ms of silence ends a turn. If you
+- **Turns** (`internal/voice/turn.go`): 700 ms of silence ends a turn. If you
   speak again before the answer is heard, it is dropped and the next one covers
   both parts. While the character talks, it takes 500 ms of speech to interrupt, so a cough does not.
 - **Preparing the answer**: after 160 ms of silence the server already asks for
@@ -117,7 +117,7 @@ client                      character-server                     providers
 ### Latency
 
 From the end of speech to the first audio sent, measured with `cmd/probe` on one
-laptop over 11 turns in Vietnamese: **1.5 s** median, 1.7 s at the 90th
+laptop over 18 turns in Vietnamese: **1.5 s** median, 1.7 s at the 90th
 percentile. Most of it is the providers and the network to them, so run the
 server close to them and measure again. Sessions created with
 `include_metrics: true` report every stage of every reply.

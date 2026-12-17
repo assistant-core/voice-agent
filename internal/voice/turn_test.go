@@ -2,8 +2,11 @@ package voice
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
+
+var quiet = strings.Repeat(".", stopFrames)
 
 func TestTurnDetector(t *testing.T) {
 	type change struct {
@@ -15,11 +18,11 @@ func TestTurnDetector(t *testing.T) {
 		replying bool
 		want     []change
 	}{
-		"a turn":                 {"..####................", false, []change{{speechStarted, 2}, {speechStopped, 6}}},
-		"a click":                {".##....##.............", false, nil},
-		"a short pause":          {"###........###................", false, []change{{speechStarted, 0}, {speechStopped, 14}}},
+		"a turn":                 {"..####" + quiet, false, []change{{speechStarted, 2}, {speechStopped, 6}}},
+		"a click":                {".##....##" + quiet, false, nil},
+		"a short pause":          {"###........###" + quiet, false, []change{{speechStarted, 0}, {speechStopped, 14}}},
 		"unsure frames keep on":  {"###----------------------", false, []change{{speechStarted, 0}}},
-		"a cough over a reply":   {"##########..................", true, nil},
+		"a cough over a reply":   {"##########" + quiet, true, nil},
 		"speech over a reply":    {"################", true, []change{{speechStarted, 0}}},
 		"gaps between syllables": {"########..########", true, []change{{speechStarted, 0}}},
 	} {
@@ -41,7 +44,7 @@ func TestTurnDetector(t *testing.T) {
 func TestPauses(t *testing.T) {
 	d := turnDetector{}
 	var got []edge
-	for _, frame := range "####......#................" {
+	for _, frame := range "####......#" + quiet {
 		d.position += vadFrame
 		if e, _ := d.step(map[rune]float32{'#': 0.9, '.': 0.1}[frame], false); e != noEdge {
 			got = append(got, e)
