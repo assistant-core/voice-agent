@@ -155,7 +155,7 @@ func (p *probe) synthesize(ctx context.Context, client xai.Client, c config.Conf
 		}
 		length := time.Duration(len(audio)/2) * time.Second / 24000
 		fmt.Printf("tts  %.1fs of speech in %.1fs  %s\n", length.Seconds(), time.Since(started).Seconds(), sentence)
-		voices = append(voices, downsample(audio))
+		voices = append(voices, trimSilence(downsample(audio)))
 	}
 	return voices, nil
 }
@@ -496,6 +496,26 @@ func stream(ctx context.Context, audio []byte, send func([]byte) error) error {
 		}
 	}
 	return nil
+}
+
+// trimSilence drops the silence that ends synthesized speech, about 300 ms,
+// so that the end of a clip is the end of speech and the latency clock starts
+// there.
+func trimSilence(pcm []byte) []byte {
+	const window = 320 // 20 ms at 16 kHz
+	end := len(pcm) / 2
+	for end > window {
+		var energy float64
+		for i := end - window; i < end; i++ {
+			v := float64(int16(binary.LittleEndian.Uint16(pcm[2*i:])))
+			energy += v * v
+		}
+		if energy/window > 300*300 {
+			break
+		}
+		end -= window
+	}
+	return pcm[:2*end]
 }
 
 // downsample converts 24 kHz PCM16 to 16 kHz by linear interpolation, good
