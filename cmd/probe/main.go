@@ -14,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"slices"
@@ -398,7 +399,8 @@ func open(ctx context.Context, server, key string) (*websocket.Conn, error) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("create session: status %d", response.StatusCode)
+		reason, _ := io.ReadAll(io.LimitReader(response.Body, 500))
+		return nil, fmt.Errorf("create session: status %d: %s", response.StatusCode, bytes.TrimSpace(reason))
 	}
 	var grant struct {
 		Token string `json:"token"`

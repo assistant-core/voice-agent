@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="300" viewBox="0 0 880 300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Time from the end of speech to the first audio</title>
+<desc id="d">Before: one step after another: Silence before acting 512 ms, Speech to text 317 ms, Model's first text 529 ms, Voice's first audio 701 ms; measured end to end 2.16 s median; Now: streaming, answer prepared during silence: Silence before acting 160 ms, Speech to text 315 ms, Model's first text 406 ms, Voice's first audio 622 ms; measured end to end 1.48 s median</desc>
+<rect width="880" height="300" rx="12" fill="#ffffff"/>
+<text x="24" y="36" font-size="17" font-weight="600" fill="#191919">From the end of speech to the first audio</text>
+<text x="24" y="58" font-size="13" fill="#666666">Median of each stage over 18 Vietnamese turns, measured with cmd/probe</text>
+<line x1="24.0" x2="24.0" y1="78" y2="226" stroke="#e6e6e6" stroke-width="1"/>
+<text x="24.0" y="244" font-size="12" fill="#666666" text-anchor="start">0 s</text>
+<line x1="213.1" x2="213.1" y1="78" y2="226" stroke="#e6e6e6" stroke-width="1"/>
+<text x="213.1" y="244" font-size="12" fill="#666666" text-anchor="middle">0.5 s</text>
+<line x1="402.2" x2="402.2" y1="78" y2="226" stroke="#e6e6e6" stroke-width="1"/>
+<text x="402.2" y="244" font-size="12" fill="#666666" text-anchor="middle">1 s</text>
+<line x1="591.3" x2="591.3" y1="78" y2="226" stroke="#e6e6e6" stroke-width="1"/>
+<text x="591.3" y="244" font-size="12" fill="#666666" text-anchor="middle">1.5 s</text>
+<line x1="780.4" x2="780.4" y1="78" y2="226" stroke="#e6e6e6" stroke-width="1"/>
+<text x="780.4" y="244" font-size="12" fill="#666666" text-anchor="middle">2 s</text>
+<text x="24" y="88" font-size="13" fill="#191919">Before: one step after another</text>
+<rect x="24.0" y="96" width="191.6" height="28" rx="4" fill="#257de0"/>
+<text x="119.8" y="114.5" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">512 ms</text>
+<rect x="217.6" y="96" width="117.9" height="28" rx="0" fill="#f47230"/>
+<text x="276.6" y="114.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">317 ms</text>
+<rect x="337.5" y="96" width="198.1" height="28" rx="0" fill="#00b894"/>
+<text x="436.5" y="114.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">529 ms</text>
+<rect x="537.6" y="96" width="263.1" height="28" rx="4" fill="#f2a600"/>
+<text x="669.1" y="114.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">701 ms</text>
+<text x="810.7" y="115" font-size="15" font-weight="700" fill="#191919">2.16 s</text>
+<text x="24" y="158" font-size="13" fill="#191919">Now: streaming, answer prepared during silence</text>
+<rect x="24.0" y="166" width="58.5" height="28" rx="4" fill="#257de0"/>
+<text x="53.3" y="184.5" font-size="12" font-weight="600" fill="#ffffff" text-anchor="middle">160 ms</text>
+<rect x="84.5" y="166" width="117.1" height="28" rx="0" fill="#f47230"/>
+<text x="143.1" y="184.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">315 ms</text>
+<rect x="203.6" y="166" width="151.5" height="28" rx="0" fill="#00b894"/>
+<text x="279.4" y="184.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">406 ms</text>
+<rect x="357.2" y="166" width="233.2" height="28" rx="4" fill="#f2a600"/>
+<text x="473.8" y="184.5" font-size="12" font-weight="600" fill="#191919" text-anchor="middle">622 ms</text>
+<text x="600.4" y="185" font-size="15" font-weight="700" fill="#191919">1.48 s</text>
+<rect x="24" y="262" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="42" y="272.5" font-size="12.5" fill="#191919">Silence before acting</text>
+<rect x="212.9" y="262" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="230.9" y="272.5" font-size="12.5" fill="#191919">Speech to text</text>
+<rect x="353.5" y="262" width="12" height="12" rx="3" fill="#00b894"/>
+<text x="371.5" y="272.5" font-size="12.5" fill="#191919">Model's first text</text>
+<rect x="521.7" y="262" width="12" height="12" rx="3" fill="#f2a600"/>
+<text x="539.7" y="272.5" font-size="12.5" fill="#191919">Voice's first audio</text>
+<text x="856" y="290" font-size="11" fill="#666666" text-anchor="end">Totals are the measured end-to-end medians, not the sum of the stage medians.</text>
+</svg>
