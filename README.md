@@ -98,8 +98,14 @@ client                      character-server                     providers
 - **Turns** (`internal/voice/turn.go`): 500 ms of silence ends a turn. Speaking
   again before the transcript arrives continues the same turn. While the
   character talks, it takes 500 ms of speech to interrupt, so a cough does not.
-- **Replies** (`internal/voice/response.go`): the model's text is cut into
-  sentences and spoken in order while the model is still writing.
+- **Preparing the answer**: after 160 ms of silence the server already asks for
+  the transcript, the model and the voice. If the silence lasts, the answer is
+  well on its way; if you go on talking, it is dropped and the client never
+  hears of it. A pause inside a sentence can therefore cost an extra model and
+  speech request.
+- **Replies** (`internal/voice/response.go`): everything streams. Each piece of
+  text goes to the voice as the model writes it, and the next sentence is sent
+  without waiting for the audio of the one before.
 - **Interruptions**: the model request is canceled and the voice connection is
   cleared but stays open. The conversation keeps only the sentences that were
   heard.
@@ -107,6 +113,14 @@ client                      character-server                     providers
   emoji, which becomes one of 20 expressions and is not read out.
 - **Memory** (`internal/voice/history.go`): conversations stay in memory for an
   hour, so a client can call back and go on.
+
+### Latency
+
+From the end of speech to the first audio sent, measured with `cmd/probe` on one
+laptop over 11 turns in Vietnamese: **1.5 s** median, 1.7 s at the 90th
+percentile. Most of it is the providers and the network to them, so run the
+server close to them and measure again. Sessions created with
+`include_metrics: true` report every stage of every reply.
 
 Not supported: `realtime` mode, `manual` turn detection, Opus, files and tools.
 

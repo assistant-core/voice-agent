@@ -24,20 +24,25 @@ type Conversation struct {
 	used     time.Time
 }
 
-// add appends a message. What the user says after a reply that was never heard
-// joins what they said before it, so that the roles keep alternating.
+// add appends a message.
 func (c *Conversation) add(role, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if last := len(c.messages) - 1; role == "user" && last >= 0 && c.messages[last].Role == "user" {
-		c.messages[last].Content += "\n" + text
-	} else {
-		c.messages = append(c.messages, deepseek.Message{Role: role, Content: text})
-	}
+	c.messages = join(c.messages, role, text)
 	if extra := len(c.messages) - maxMessages; extra > 0 {
 		c.messages = append([]deepseek.Message(nil), c.messages[extra:]...)
 	}
 	c.used = time.Now()
+}
+
+// join adds a message. What the user says after a reply that was never heard
+// joins what they said before it, so that the roles keep alternating.
+func join(messages []deepseek.Message, role, text string) []deepseek.Message {
+	if last := len(messages) - 1; role == "user" && last >= 0 && messages[last].Role == "user" {
+		messages[last].Content += "\n" + text
+		return messages
+	}
+	return append(messages, deepseek.Message{Role: role, Content: text})
 }
 
 // amendReply replaces the latest message if it is a reply; empty removes it.
@@ -55,10 +60,12 @@ func (c *Conversation) amendReply(text string) {
 	c.messages[last].Content = text
 }
 
-func (c *Conversation) prompt(system string) []deepseek.Message {
+// prompt is what the model gets to answer text, which is not added yet.
+func (c *Conversation) prompt(system, text string) []deepseek.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return append([]deepseek.Message{{Role: "system", Content: system}}, c.messages...)
+	messages := append([]deepseek.Message{{Role: "system", Content: system}}, c.messages...)
+	return join(messages, "user", text)
 }
 
 func (c *Conversation) touch() {

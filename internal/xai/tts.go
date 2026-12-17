@@ -15,15 +15,15 @@ import (
 
 const (
 	// xAI ends a speech session after 600 seconds, so it is replaced, between
-	// sentences, before that.
+	// replies, before that.
 	ttsMaxAge = 540 * time.Second
 	// Longest silence from the service while it owes us audio.
 	ttsStallTimeout = 10 * time.Second
 	ttsClearTimeout = 2 * time.Second
 )
 
-// TTS speaks sentences one at a time as 24 kHz mono PCM16. It keeps one
-// connection open across sentences and replaces it when needed.
+// TTS speaks replies as 24 kHz mono PCM16. Text goes in while it is still being
+// written, and one connection stays open across replies.
 type TTS struct {
 	client          Client
 	language, voice string
@@ -32,38 +32,47 @@ type TTS struct {
 	conn *ttsConn
 }
 
-// NewTTS does not connect; Warm or the first Speak does.
+// TextPart is the next bit of a reply. End closes the sentence it belongs to.
+type TextPart struct {
+	Text string
+	End  bool
+}
+
+// NewTTS does not connect; Warm or the first Stream does.
 func (c Client) NewTTS(language, voice string) *TTS {
 	return &TTS{client: c, language: language, voice: voice}
 }
 
-// Warm connects ahead of the next Speak, so that it skips the handshake.
+// Warm connects ahead of the next Stream, so that it skips the handshake.
 func (t *TTS) Warm(ctx context.Context) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.ensure(ctx)
 }
 
-// Speak synthesizes text and hands over whole samples as they arrive.
+// Stream speaks the parts until the channel closes. Synthesis starts before a
+// sentence is complete, but onAudio gets its audio, as whole samples, only once
+// it is: then the caller knows what is being said. sentence counts from 0.
 // Canceling ctx stops the synthesis and keeps the connection.
-func (t *TTS) Speak(ctx context.Context, text string, onAudio func([]byte) error) error {
+func (t *TTS) Stream(ctx context.Context, parts <-chan TextPart, onAudio func(sentence int, pcm []byte) error) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	var sent []TextPart
 	for attempt := 0; ; attempt++ {
 		if err := t.ensure(ctx); err != nil {
 			return err
 		}
 		heard := false
-		err := t.conn.speak(ctx, text, func(pcm []byte) error {
+		err := t.conn.stream(ctx, &sent, parts, func(sentence int, pcm []byte) error {
 			heard = true
-			return onAudio(pcm)
+			return onAudio(sentence, pcm)
 		})
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
 		t.drop()
-		// A connection that died while idle shows up here. Try once more,
-		// unless part of the sentence has already been heard.
+		// A connection that died while idle shows up here. Say it again on a
+		// new one, once, unless part of it has already been heard.
 		if heard || attempt > 0 {
 			return err
 		}
@@ -87,10 +96,8 @@ func (t *TTS) ensure(ctx context.Context) error {
 		"language":    {t.language},
 		"codec":       {"pcm"},
 		"sample_rate": {"24000"},
-		// Smaller first chunk, so speech starts sooner.
-		"optimize_streaming_latency": {"1"},
-		// Read numbers and symbols as words.
-		"text_normalization": {"true"},
+		// text_normalization stays off: it adds about 200 ms, and the voice
+		// reads numbers, dates and prices well without it.
 	})
 	if err != nil {
 		return err
@@ -193,25 +200,59 @@ func (c *ttsConn) awaitClear(ctx context.Context) bool {
 	}
 }
 
-func (c *ttsConn) speak(ctx context.Context, text string, onAudio func([]byte) error) error {
-	for _, message := range []any{
-		map[string]string{"type": "text.delta", "delta": text},
-		map[string]string{"type": "text.done"},
-	} {
-		data, err := json.Marshal(message)
-		if err != nil {
+// stream sends what is in sent, then parts, which it adds to sent. Sentences go
+// out as consecutive utterances without waiting for each other's audio, so
+// there is no gap between them.
+func (c *ttsConn) stream(ctx context.Context, sent *[]TextPart, parts <-chan TextPart, onAudio func(int, []byte) error) error {
+	ended, spoken := 0, 0 // sentences sent in full, and with all audio received
+	open := false         // text of an unfinished sentence was sent
+	var odd []byte        // first byte of a sample split across chunks
+	var held []byte       // audio of a sentence whose text is not complete yet
+	deliver := func() error {
+		if spoken >= ended || len(held) == 0 {
+			return nil
+		}
+		pcm := held
+		held = nil
+		return onAudio(spoken, pcm)
+	}
+	send := func(part TextPart) error {
+		if part.Text != "" {
+			if err := c.writeJSON(map[string]string{"type": "text.delta", "delta": part.Text}); err != nil {
+				return err
+			}
+			open = true
+		}
+		if !part.End {
+			return nil
+		}
+		ended++
+		open = false
+		if err := c.writeJSON(map[string]string{"type": "text.done"}); err != nil {
 			return err
 		}
-		if err := write(c.ctx, c.conn, websocket.MessageText, data); err != nil {
-			return fmt.Errorf("xai tts: %w", err)
+		return deliver()
+	}
+	for _, part := range *sent {
+		if err := send(part); err != nil {
+			return err
 		}
 	}
-	// Chunks may split a 16-bit sample; its first byte waits for the next one.
-	var odd []byte
+
 	stall := time.NewTimer(ttsStallTimeout)
 	defer stall.Stop()
-	for {
+	for parts != nil || spoken < ended {
 		select {
+		case part, ok := <-parts:
+			if !ok {
+				parts = nil
+				continue
+			}
+			*sent = append(*sent, part)
+			stall.Reset(ttsStallTimeout)
+			if err := send(part); err != nil {
+				return c.stop(err)
+			}
 		case event, ok := <-c.events:
 			if !ok {
 				return errors.New("xai tts: connection closed")
@@ -222,30 +263,52 @@ func (c *ttsConn) speak(ctx context.Context, text string, onAudio func([]byte) e
 			stall.Reset(ttsStallTimeout)
 			switch event.Type {
 			case "audio.done":
-				return nil
+				spoken++
+				odd, held = nil, nil
 			case "audio.delta":
 				chunk, err := base64.StdEncoding.DecodeString(event.Delta)
 				if err != nil {
 					return fmt.Errorf("xai tts: %w", err)
 				}
-				pcm := append(odd, chunk...)
-				whole := len(pcm) &^ 1
-				odd = append([]byte(nil), pcm[whole:]...)
-				if whole == 0 {
-					continue
-				}
-				if err := onAudio(pcm[:whole]); err != nil {
-					c.interrupt()
-					return err
+				chunk = append(odd, chunk...)
+				whole := len(chunk) &^ 1
+				odd = append([]byte(nil), chunk[whole:]...)
+				held = append(held, chunk[:whole]...)
+				if err := deliver(); err != nil {
+					return c.stop(err)
 				}
 			}
 		case <-stall.C:
-			return errors.New("xai tts: no audio")
+			if spoken < ended {
+				return errors.New("xai tts: no audio")
+			}
+			stall.Reset(ttsStallTimeout) // Waiting for text, not for audio.
 		case <-ctx.Done():
-			c.interrupt()
-			return ctx.Err()
+			return c.stop(ctx.Err())
 		}
 	}
+	if open {
+		// The text broke off. Do not let the rest start the next reply.
+		c.interrupt()
+	}
+	return nil
+}
+
+func (c *ttsConn) writeJSON(message map[string]string) error {
+	data, err := json.Marshal(message)
+	if err != nil {
+		return err
+	}
+	if err := write(c.ctx, c.conn, websocket.MessageText, data); err != nil {
+		return fmt.Errorf("xai tts: %w", err)
+	}
+	return nil
+}
+
+// stop drops the speech in progress and returns err.
+func (c *ttsConn) stop(err error) error {
+	c.interrupt()
+	return err
 }
 
 func (c *ttsConn) interrupt() {

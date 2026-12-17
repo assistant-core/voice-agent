@@ -3,9 +3,12 @@ package xai
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,9 +43,18 @@ func fakeTTS(t *testing.T, serve func(connection int, message string, send func(
 	return Client{URL: strings.Replace(server.URL, "http", "ws", 1)}, &opened
 }
 
+func say(parts ...TextPart) <-chan TextPart {
+	c := make(chan TextPart, len(parts))
+	for _, part := range parts {
+		c <- part
+	}
+	close(c)
+	return c
+}
+
 func speakOnce(tts *TTS) (string, error) {
 	var audio []byte
-	err := tts.Speak(context.Background(), "Chào", func(pcm []byte) error {
+	err := tts.Stream(context.Background(), say(TextPart{Text: "Chào", End: true}), func(_ int, pcm []byte) error {
 		audio = append(audio, pcm...)
 		return nil
 	})
@@ -116,11 +128,72 @@ func TestInterruptKeepsTheConnection(t *testing.T) {
 	tts := client.NewTTS("vi", "eve")
 	defer tts.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	err := tts.Speak(ctx, "endless", func([]byte) error { cancel(); return nil })
+	err := tts.Stream(ctx, say(TextPart{Text: "endless", End: true}), func(int, []byte) error { cancel(); return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 	if got, err := speakOnce(tts); got != "new!" || err != nil || opened.Load() != 1 {
 		t.Errorf("got %q, %v after %d connections", got, err, opened.Load())
+	}
+}
+
+func TestStreamText(t *testing.T) {
+	var log []string
+	var mu sync.Mutex
+	client, _ := fakeTTS(t, func(_ int, message string, send func(string)) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		log = append(log, message)
+		switch {
+		case strings.Contains(message, `"Xin "`): // Audio before the text is complete.
+			send(`{"type":"audio.delta","delta":"YWI="}`) // ab
+		case strings.Contains(message, "text.done"):
+			send(`{"type":"audio.delta","delta":"Y2Q="}`) // cd
+			send(`{"type":"audio.done"}`)
+		case strings.Contains(message, "text.clear"):
+			send(`{"type":"audio.clear"}`)
+		}
+		return true
+	})
+	tts := client.NewTTS("vi", "eve")
+	defer tts.Close()
+
+	parts := make(chan TextPart)
+	got := make(chan string, 8)
+	finished := make(chan error)
+	go func() {
+		finished <- tts.Stream(context.Background(), parts, func(sentence int, pcm []byte) error {
+			got <- fmt.Sprint(sentence, string(pcm))
+			return nil
+		})
+	}()
+	parts <- TextPart{Text: "Xin "}
+	select {
+	case audio := <-got:
+		t.Errorf("%q came before its sentence was complete", audio)
+	case <-time.After(100 * time.Millisecond):
+	}
+	parts <- TextPart{Text: "chào.", End: true}
+	parts <- TextPart{Text: "Mochi đây.", End: true} // Not waiting for audio.done.
+	parts <- TextPart{Text: "Mình"}                  // The model breaks off here.
+	close(parts)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	close(got)
+	var audio []string
+	for piece := range got {
+		audio = append(audio, piece)
+	}
+	if want := []string{"0ab", "0cd", "1cd"}; !slices.Equal(audio, want) {
+		t.Errorf("got %v, want %v", audio, want)
+	}
+	if text, err := speakOnce(tts); text != "cd" || err != nil {
+		t.Errorf("next reply: %q, %v", text, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(log[len(log)-3], "text.clear") {
+		t.Errorf("the broken sentence was not cleared: %v", log)
 	}
 }

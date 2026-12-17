@@ -25,7 +25,8 @@ func (t timing) event(responseID string) Event {
 		"e2e_latency_ms":      {t.speechEnd, t.firstAudio},
 	} {
 		if !span[0].IsZero() && !span[1].IsZero() {
-			event[name] = span[1].Sub(span[0]).Milliseconds()
+			// A stage that ran ahead, during the silence, took no time.
+			event[name] = max(0, span[1].Sub(span[0]).Milliseconds())
 		}
 	}
 	return event

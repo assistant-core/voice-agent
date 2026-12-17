@@ -30,8 +30,8 @@ import (
 const (
 	frameBytes = 1280 // 40 ms at 16 kHz, what the clients send
 	frameTime  = 40 * time.Millisecond
-	// The server ends a turn after this much silence.
-	turnSilence = 500 * time.Millisecond
+	// The server asks for a transcript after this much silence.
+	turnSilence = 160 * time.Millisecond
 )
 
 var lines = map[string][]string{
@@ -132,9 +132,19 @@ func (p *probe) synthesize(ctx context.Context, client xai.Client, c config.Conf
 	for _, sentence := range sentences {
 		started := time.Now()
 		var audio []byte
-		err := tts.Speak(ctx, sentence, func(pcm []byte) error {
+		// Word by word, about as fast as the model writes.
+		parts := make(chan xai.TextPart)
+		go func() {
+			defer close(parts)
+			for word := range strings.SplitAfterSeq(sentence, " ") {
+				parts <- xai.TextPart{Text: word}
+				time.Sleep(15 * time.Millisecond)
+			}
+			parts <- xai.TextPart{End: true}
+		}()
+		err := tts.Stream(ctx, parts, func(_ int, pcm []byte) error {
 			if audio == nil {
-				p.add("tts: sentence to first audio", time.Since(started))
+				p.add("tts: first word to first audio", time.Since(started))
 			}
 			audio = append(audio, pcm...)
 			return nil

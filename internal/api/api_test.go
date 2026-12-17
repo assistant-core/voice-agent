@@ -400,6 +400,56 @@ func TestPauseContinuesTheTurn(t *testing.T) {
 	}
 }
 
+// The answer is prepared while the silence is still too short to end the turn,
+// and dropped without a trace if the user goes on.
+func TestAnswerIsPreparedDuringSilence(t *testing.T) {
+	h := newHarness(t, nil)
+	h.upstream.set(func() { h.upstream.transcripts = []string{"Mình thích", "màu đỏ."} })
+	prompts := func() (n int) { h.upstream.set(func() { n = len(h.upstream.prompts) }); return n }
+	waitFor := func(n int) {
+		t.Helper()
+		for range 200 {
+			if prompts() >= n {
+				time.Sleep(50 * time.Millisecond) // Let the audio arrive too.
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("the model was asked %d times, want %d", prompts(), n)
+	}
+	c := h.call(nil, "")
+	c.speak(true, 800*time.Millisecond)
+	c.speak(false, 280*time.Millisecond)
+	waitFor(1)
+	c.speak(true, 800*time.Millisecond)
+	c.speak(false, 280*time.Millisecond)
+	waitFor(2)
+	c.speak(false, 400*time.Millisecond)
+	if got := c.until("transcript.completed")["transcript"]; got != "Mình thích màu đỏ." {
+		t.Errorf("transcript %q", got)
+	}
+	if got := c.until("response.completed"); got["status"] != "completed" || got["text"] != "😆 Chào bạn nhé! Mình khỏe lắm." {
+		t.Errorf("completed %v", got)
+	}
+	c.log = slices.DeleteFunc(c.log, func(kind string) bool { return kind == "response.text.delta" })
+	want := []string{
+		"session.created", "conversation.created",
+		"input_audio.speech_started", "input_audio.speech_stopped", "response.created",
+		"transcript.completed", "response.emotion",
+		"output_audio.started", "output_audio.sentence_start", "audio", "output_audio.sentence_start", "audio",
+		"output_audio.stopped", "response.completed",
+	}
+	if !slices.Equal(c.log, want) {
+		t.Errorf("events\n got %v\nwant %v", c.log, want)
+	}
+	h.upstream.set(func() {
+		last := h.upstream.prompts[1]
+		if roles(last) != "system user" || last[1].Content != "Mình thích màu đỏ." {
+			t.Errorf("prompt %v", last)
+		}
+	})
+}
+
 func TestNoSpeech(t *testing.T) {
 	for name, transcripts := range map[string][]string{"empty transcript": {""}, "no transcript": nil} {
 		t.Run(name, func(t *testing.T) {

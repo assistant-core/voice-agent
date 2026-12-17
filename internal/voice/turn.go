@@ -15,8 +15,10 @@ const (
 	// that a cough or an "uh-huh" does not cut it off.
 	startFrames     = 3
 	interruptFrames = 16
-	// Silence that ends a turn, about 500 ms.
-	stopFrames = 16
+	// Silence that ends a turn, about 500 ms. Long before that, after 160 ms,
+	// the answer is prepared in case the turn is over.
+	stopFrames  = 16
+	pauseFrames = 5
 	// A shorter gap does not restart the count towards a new turn.
 	gapFrames = 4
 )
@@ -26,6 +28,8 @@ type edge int
 const (
 	noEdge edge = iota
 	speechStarted
+	speechPaused  // silent for a moment: perhaps the end
+	speechResumed // it was not
 	speechStopped
 )
 
@@ -37,6 +41,7 @@ type turnDetector struct {
 	pending  []float32
 	position int64 // samples analyzed so far
 	talking  bool
+	paused   bool
 	voiced   int
 	silent   int
 	// since is the position where the current run of speech began.
@@ -73,11 +78,19 @@ func (d *turnDetector) step(p float32, replying bool) (edge, int64) {
 		d.silent++
 	}
 	if d.talking {
-		if d.silent < stopFrames {
-			return noEdge, 0
+		quietSince := d.position - int64(d.silent)*vadFrame
+		switch {
+		case d.silent >= stopFrames:
+			d.talking, d.paused, d.voiced = false, false, 0
+			return speechStopped, quietSince
+		case d.silent >= pauseFrames && !d.paused:
+			d.paused = true
+			return speechPaused, quietSince
+		case d.silent == 0 && d.paused:
+			d.paused = false
+			return speechResumed, d.position - vadFrame
 		}
-		d.talking, d.voiced = false, 0
-		return speechStopped, d.position - int64(d.silent)*vadFrame
+		return noEdge, 0
 	}
 	if d.silent >= gapFrames {
 		d.voiced = 0

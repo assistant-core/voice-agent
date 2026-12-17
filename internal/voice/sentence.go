@@ -100,21 +100,28 @@ func abbreviation(text []rune) bool {
 	return false
 }
 
+// unfinished is the text after the last complete piece.
+func (s *sentenceSplitter) unfinished() string {
+	return strings.TrimLeftFunc(string(s.text), unicode.IsSpace)
+}
+
 // speakable removes what a voice should not read out: emoji and markdown.
 // It is empty when no word is left.
 func speakable(text string) string {
-	words := false
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsLetter(r), unicode.IsDigit(r):
-			words = true
-		case isEmoji(r), strings.ContainsRune("*_`#~", r):
-			return -1
-		}
-		return r
-	}, text)
-	if !words {
+	text = filter(text)
+	if !strings.ContainsFunc(text, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
 		return ""
 	}
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// filter works on single characters, so the filtered start of a text is the
+// start of the filtered text.
+func filter(text string) string {
+	return strings.TrimLeftFunc(strings.Map(func(r rune) rune {
+		if isEmoji(r) || strings.ContainsRune("*_`#~", r) {
+			return -1
+		}
+		return r
+	}, text), unicode.IsSpace)
 }

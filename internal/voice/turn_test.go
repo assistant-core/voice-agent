@@ -28,12 +28,26 @@ func TestTurnDetector(t *testing.T) {
 		for _, frame := range test.frames {
 			d.position += vadFrame
 			p := map[rune]float32{'#': 0.9, '.': 0.1, '-': 0.4}[frame]
-			if e, at := d.step(p, test.replying); e != noEdge {
+			if e, at := d.step(p, test.replying); e == speechStarted || e == speechStopped {
 				got = append(got, change{e, at / vadFrame})
 			}
 		}
 		if !slices.Equal(got, test.want) {
 			t.Errorf("%s: got %v, want %v", name, got, test.want)
 		}
+	}
+}
+
+func TestPauses(t *testing.T) {
+	d := turnDetector{}
+	var got []edge
+	for _, frame := range "####......#................" {
+		d.position += vadFrame
+		if e, _ := d.step(map[rune]float32{'#': 0.9, '.': 0.1}[frame], false); e != noEdge {
+			got = append(got, e)
+		}
+	}
+	if want := []edge{speechStarted, speechPaused, speechResumed, speechPaused, speechStopped}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

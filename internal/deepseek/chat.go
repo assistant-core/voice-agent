@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,6 +24,8 @@ const (
 	Model = "deepseek-flash"
 	// Spoken replies are short; this only stops a runaway one.
 	maxTokens = 400
+	// A connection used this recently is still open.
+	warmFor = 30 * time.Second
 )
 
 // Message is one chat message; Role is system, user or assistant.
@@ -35,6 +38,7 @@ type Message struct {
 type Client struct {
 	apiKey, url string
 	http        *http.Client
+	used        atomic.Int64 // Unix time of the latest request
 }
 
 // New returns a client; url is DefaultURL unless a test points it at a fake.
@@ -43,6 +47,25 @@ func New(apiKey, url string) *Client {
 	transport.ResponseHeaderTimeout = 15 * time.Second
 	transport.MaxIdleConnsPerHost = 32
 	return &Client{apiKey: apiKey, url: url, http: &http.Client{Transport: transport}}
+}
+
+// Warm opens a connection if there may be none, so that the next Stream skips
+// the handshake. It is best effort.
+func (c *Client) Warm(ctx context.Context) {
+	now := time.Now()
+	if last := c.used.Swap(now.Unix()); now.Sub(time.Unix(last, 0)) < warmFor {
+		return
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+"/models", nil)
+	if err != nil {
+		return
+	}
+	request.Header.Set("Authorization", "Bearer "+c.apiKey)
+	if response, err := c.http.Do(request); err == nil {
+		// Reading to the end returns the connection to the pool.
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+		response.Body.Close()
+	}
 }
 
 // Stream calls onText with each piece of the reply. truncated reports a reply
@@ -65,6 +88,7 @@ func (c *Client) Stream(ctx context.Context, messages []Message, onText func(str
 	}
 	request.Header.Set("Authorization", "Bearer "+c.apiKey)
 	request.Header.Set("Content-Type", "application/json")
+	c.used.Store(time.Now().Unix())
 	response, err := c.http.Do(request)
 	if err != nil {
 		return false, fmt.Errorf("deepseek: %w", err)

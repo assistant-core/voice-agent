@@ -40,15 +40,24 @@ func (r *reply) heard(now time.Time) string {
 	return strings.Join(heard, " ")
 }
 
+// draft is a reply prepared while the user may still go on. Nothing of it
+// reaches the client before the turn ends.
+type draft struct {
+	reply *reply
+	text  string // what it answers
+	held  []replyEvent
+}
+
 // replyEvent is one step of a reply, sent to the session's loop. Exactly one
 // field group is set.
 type replyEvent struct {
 	id       string
+	at       time.Time
 	emotion  string
 	emoji    string
 	delta    string
 	sentence *sentence // its first audio follows
-	asked    time.Time // with sentence: when its synthesis was requested
+	asked    time.Time // with sentence: when its text began to go out
 	audio    []byte
 	done     bool
 	status   string // with done
@@ -56,12 +65,14 @@ type replyEvent struct {
 }
 
 type sentence struct {
+	index   int
 	spoken  string
 	display string
+	asked   time.Time
 }
 
-// speaker produces replies: model text, cut into sentences, spoken in order
-// while the model is still writing.
+// speaker produces replies. Every piece of text goes to the voice as soon as
+// the model writes it; sentences only mark where captions change.
 type speaker struct {
 	chat *deepseek.Client
 	tts  *xai.TTS
@@ -87,25 +98,36 @@ func (s *speaker) answer(ctx context.Context, id string, messages []deepseek.Mes
 type textSource func(ctx context.Context, onText func(string) error) (truncated bool, err error)
 
 func (s *speaker) run(ctx context.Context, id string, source textSource) {
-	sentences := make(chan sentence, 32)
+	parts := make(chan xai.TextPart, 64)
+	sentences := make(chan sentence, 64)
 	writing, stopWriting := context.WithCancel(ctx)
 	defer stopWriting()
+	written := make(chan struct{})
 	var truncated bool
 	var sourceErr error
 	go func() {
-		defer close(sentences)
-		truncated, sourceErr = s.write(writing, id, source, sentences)
+		defer close(written)
+		defer close(parts)
+		truncated, sourceErr = s.write(writing, id, source, parts, sentences)
 	}()
 
-	speechErr := s.speak(ctx, id, sentences)
-	if speechErr != nil {
-		stopWriting()
-		for range sentences { // Until the writer is done.
+	next := sentence{index: -1}
+	speechErr := s.tts.Stream(ctx, parts, func(index int, pcm []byte) error {
+		for next.index < index { // A sentence is queued before its text ends.
+			next = <-sentences
+			if next.index == index {
+				if err := s.emit(ctx, replyEvent{id: id, sentence: &next, asked: next.asked}); err != nil {
+					return err
+				}
+			}
 		}
-	}
+		return s.emit(ctx, replyEvent{id: id, audio: pcm})
+	})
+	stopWriting()
+	<-written
 	err := speechErr
 	if err == nil {
-		err = sourceErr
+		err = sourceErr // Set before the parts ended, so never by stopWriting.
 	}
 	status := statusCompleted
 	switch {
@@ -117,21 +139,46 @@ func (s *speaker) run(ctx context.Context, id string, source textSource) {
 	_ = s.emit(ctx, replyEvent{id: id, done: true, status: status, err: err})
 }
 
-// write streams text to the client and whole sentences to the voice.
-func (s *speaker) write(ctx context.Context, id string, source textSource, out chan<- sentence) (bool, error) {
+// write streams text to the client and to the voice.
+func (s *speaker) write(ctx context.Context, id string, source textSource, parts chan<- xai.TextPart, sentences chan<- sentence) (bool, error) {
 	var splitter sentenceSplitter
-	send := func(text string) error {
-		spoken := speakable(text)
-		if spoken == "" {
+	current := sentence{}
+	sent := 0 // bytes of the current sentence, filtered, given to the voice
+	give := func(text string, end bool) error {
+		part := xai.TextPart{End: end}
+		if filtered := filter(text); len(filtered) > sent {
+			part.Text = filtered[sent:]
+			sent = len(filtered)
+		}
+		if part.Text == "" && !end {
 			return nil
 		}
+		if current.asked.IsZero() {
+			current.asked = time.Now()
+		}
+		if end {
+			current.spoken, current.display = speakable(text), text
+			select {
+			case sentences <- current:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			current, sent = sentence{index: current.index + 1}, 0
+		}
 		select {
-		case out <- sentence{spoken: spoken, display: text}:
+		case parts <- part:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 	}
+	speak := func(text string, end bool) error {
+		if speakable(text) == "" {
+			return nil // No word yet, or none at all.
+		}
+		return give(text, end)
+	}
+
 	opening, opened := "", false
 	truncated, err := source(ctx, func(delta string) error {
 		if !opened {
@@ -152,33 +199,14 @@ func (s *speaker) write(ctx context.Context, id string, source textSource, out c
 			return err
 		}
 		for _, piece := range splitter.push(delta) {
-			if err := send(piece); err != nil {
+			if err := speak(piece, true); err != nil {
 				return err
 			}
 		}
-		return nil
+		return speak(splitter.unfinished(), false)
 	})
 	if err != nil {
 		return false, err
 	}
-	return truncated, send(splitter.flush())
-}
-
-func (s *speaker) speak(ctx context.Context, id string, sentences <-chan sentence) error {
-	for next := range sentences {
-		first, asked := true, time.Now()
-		err := s.tts.Speak(ctx, next.spoken, func(pcm []byte) error {
-			if first {
-				first = false
-				if err := s.emit(ctx, replyEvent{id: id, sentence: &next, asked: asked}); err != nil {
-					return err
-				}
-			}
-			return s.emit(ctx, replyEvent{id: id, audio: pcm})
-		})
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	return truncated, speak(splitter.flush(), true)
 }

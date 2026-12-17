@@ -98,6 +98,7 @@ type session struct {
 	// transcriptDue fires when a transcript has taken too long.
 	transcriptDue <-chan time.Time
 	reply         *reply
+	draft         *draft // the answer to turn, if its words are known
 	// last is the latest finished reply: the client may still be playing it.
 	last *reply
 	// playingUntil is when the client runs out of audio, as it plays in real
@@ -108,6 +109,8 @@ type session struct {
 // userTurn is one spoken turn, from speech_started to its transcript.
 type userTurn struct {
 	start, stop float64 // seconds into the call
+	paused      bool    // the user is silent; a transcript was requested
+	settled     bool    // every requested transcript has arrived
 	waiting     bool    // the user stopped; the transcript is due
 	asked, got  int     // transcripts requested and received
 	text        []string
@@ -164,6 +167,7 @@ func (e *Engine) Run(ctx context.Context, conn *websocket.Conn, options Options)
 	if s.reply != nil {
 		s.reply.cancel()
 	}
+	s.dropDraft()
 	// Let the last messages out, the reason for closing above all.
 	close(s.out)
 	select {
@@ -276,8 +280,8 @@ func (s *session) onText(text string) {
 		return
 	}
 	s.dropTurn()
+	s.startReply(s.answer(text))
 	s.options.Conversation.add("user", text)
-	s.startReply(s.answer)
 	s.reply.timing.transcribed = time.Now()
 }
 
@@ -298,9 +302,14 @@ func (s *session) onAudio(pcm []byte) {
 	s.hear(pcm)
 	s.detector.push(pcm, func() bool { return time.Now().Before(s.playingUntil) }, func(e edge, at int64) {
 		s.lastActive = time.Now()
-		if e == speechStarted {
+		switch e {
+		case speechStarted:
 			s.onSpeechStarted(at)
-		} else {
+		case speechPaused:
+			s.onSpeechPaused(at)
+		case speechResumed:
+			s.onSpeechResumed()
+		case speechStopped:
 			s.onSpeechStopped(at)
 		}
 	})
@@ -320,7 +329,7 @@ func (s *session) onSpeechStarted(at int64) {
 	if s.turn != nil && s.turn.waiting {
 		// Only a pause: the turn goes on and its next transcript adds to
 		// what is already there.
-		s.turn.waiting = false
+		s.turn.waiting, s.turn.paused, s.turn.settled = false, false, false
 		s.transcriptDue = nil
 		s.cancelReply()
 	} else {
@@ -332,24 +341,49 @@ func (s *session) onSpeechStarted(at int64) {
 		s.turn = &userTurn{start: float64(at) / InputRate}
 	}
 	s.send(Event{"type": "input_audio.speech_started"})
-	// Reconnect now if the voice connection is stale, not when it is needed.
+	// Reconnect now if a connection is stale, not when it is needed.
 	go s.warm()
+}
+
+// onSpeechPaused asks for the words so far: if the user is done, the answer is
+// on its way by the time the silence is long enough to be sure.
+func (s *session) onSpeechPaused(at int64) {
+	if s.turn == nil {
+		return // Dropped meanwhile, for example by a typed message.
+	}
+	s.turn.stop = float64(at) / InputRate
+	s.turn.paused, s.turn.settled = true, false
+	s.turn.asked++
+	s.hear(nil)
+}
+
+func (s *session) onSpeechResumed() {
+	if s.turn != nil {
+		s.turn.paused, s.turn.settled = false, false
+		s.dropDraft()
+	}
 }
 
 func (s *session) onSpeechStopped(at int64) {
 	if s.turn == nil {
-		return // Dropped meanwhile, for example by a typed message.
+		return
 	}
 	now := time.Now()
-	s.turn.stop = float64(at) / InputRate
 	s.turn.waiting = true
-	s.turn.asked++
-	s.hear(nil)
-	s.transcriptDue = time.After(transcriptTimeout)
 	s.send(Event{"type": "input_audio.speech_stopped"})
-	s.openReply(func() {})
+	if s.draft != nil {
+		s.reply = s.draft.reply
+	} else {
+		s.reply = newReply()
+	}
 	s.reply.timing.speechEnd = now.Add(-time.Duration(s.detector.position-at) * time.Second / InputRate)
 	s.reply.timing.committed = now
+	s.announceReply()
+	if s.turn.settled {
+		s.finishTurn()
+	} else {
+		s.transcriptDue = time.After(transcriptTimeout)
+	}
 }
 
 func (s *session) onTranscript(transcript xai.Transcript) {
@@ -378,8 +412,22 @@ func (s *session) onTranscript(transcript xai.Transcript) {
 		turn.text = append(turn.text, text)
 		turn.got++
 	}
-	if turn.waiting && (turn.got >= turn.asked || transcript.End >= turn.stop-wordSlack) {
+	if !turn.paused || turn.got < turn.asked && transcript.End < turn.stop-wordSlack {
+		return // More is coming.
+	}
+	turn.settled = true
+	if turn.waiting {
 		s.finishTurn()
+		return
+	}
+	text = turn.words()
+	if s.draft != nil && s.draft.text != text {
+		s.dropDraft()
+	}
+	if text != "" && s.draft == nil {
+		s.draft = &draft{reply: newReply(), text: text}
+		s.draft.reply.timing.transcribed = time.Now()
+		s.produce(s.draft.reply, s.answer(text))
 	}
 }
 
@@ -389,17 +437,26 @@ func (s *session) finishTurn() {
 	if s.turn == nil || !s.turn.waiting {
 		return
 	}
-	text := strings.Join(s.turn.text, " ")
-	s.turn = nil
+	text, prepared := s.turn.words(), s.draft
+	s.turn, s.draft = nil, nil
 	if text == "" {
 		s.finishReply(statusFailed, ErrorEvent(CodeNoSpeech, "No words were heard", true))
 		return
 	}
-	s.reply.timing.transcribed = time.Now()
 	s.send(Event{"type": "transcript.completed", "transcript": text})
+	if prepared == nil {
+		s.reply.timing.transcribed = time.Now()
+		s.produce(s.reply, s.answer(text))
+		s.options.Conversation.add("user", text)
+		return
+	}
 	s.options.Conversation.add("user", text)
-	s.runReply(s.answer)
+	for _, event := range prepared.held {
+		s.onReply(event)
+	}
 }
+
+func (t *userTurn) words() string { return strings.Join(t.text, " ") }
 
 // dropTurn forgets the current spoken turn.
 func (s *session) dropTurn() {
@@ -407,33 +464,48 @@ func (s *session) dropTurn() {
 		s.send(Event{"type": "input_audio.speech_stopped"})
 	}
 	s.turn, s.transcriptDue = nil, nil
+	s.dropDraft()
+}
+
+// dropDraft stops preparing an answer. The client never knew about it.
+func (s *session) dropDraft() {
+	if s.draft != nil {
+		s.draft.reply.cancel()
+		s.draft = nil
+	}
 }
 
 // --- replies ---
 
-// openReply announces a response whose content comes later.
-func (s *session) openReply(cancel context.CancelFunc) {
-	s.reply = &reply{id: NewID("resp"), cancel: cancel}
+func newReply() *reply { return &reply{id: NewID("resp"), cancel: func() {}} }
+
+// announceReply tells the client about the current response.
+func (s *session) announceReply() {
 	s.send(Event{"type": "response.created", "response_id": s.reply.id})
 }
 
-// runReply produces the content of the open response.
-func (s *session) runReply(work func(ctx context.Context, id string)) {
+type replyWork func(ctx context.Context, id string)
+
+func (s *session) startReply(work replyWork) {
+	s.reply = newReply()
+	s.announceReply()
+	s.produce(s.reply, work)
+}
+
+// produce runs the work that gives r its content.
+func (s *session) produce(r *reply, work replyWork) {
 	ctx, cancel := context.WithTimeout(s.ctx, replyTimeout)
-	s.reply.cancel = cancel
-	go func(id string) {
+	r.cancel = cancel
+	go func() {
 		defer cancel()
-		work(ctx, id)
-	}(s.reply.id)
+		work(ctx, r.id)
+	}()
 }
 
-func (s *session) startReply(work func(ctx context.Context, id string)) {
-	s.openReply(nil)
-	s.runReply(work)
-}
-
-func (s *session) answer(ctx context.Context, id string) {
-	s.speaker.answer(ctx, id, s.options.Conversation.prompt(s.system()))
+// answer is the work of replying to text, which is not in the history yet.
+func (s *session) answer(text string) replyWork {
+	messages := s.options.Conversation.prompt(s.system(), text)
+	return func(ctx context.Context, id string) { s.speaker.answer(ctx, id, messages) }
 }
 
 func (s *session) system() string {
@@ -453,6 +525,7 @@ func (s *session) fromReply(ctx context.Context, event replyEvent) error {
 	if err := ctx.Err(); err != nil && !event.done {
 		return err
 	}
+	event.at = time.Now()
 	select {
 	case s.replies <- event:
 		return nil
@@ -462,6 +535,10 @@ func (s *session) fromReply(ctx context.Context, event replyEvent) error {
 }
 
 func (s *session) onReply(event replyEvent) {
+	if s.draft != nil && s.draft.reply.id == event.id {
+		s.draft.held = append(s.draft.held, event)
+		return
+	}
 	r := s.reply
 	if r == nil || r.id != event.id {
 		return // Left over from a canceled reply.
@@ -480,7 +557,7 @@ func (s *session) onReply(event replyEvent) {
 			s.sendReply(Event{"type": "response.emotion", "emotion": event.emotion, "emoji": event.emoji})
 		}
 	case event.delta != "":
-		mark(&r.timing.firstText, now)
+		mark(&r.timing.firstText, event.at)
 		r.text.WriteString(event.delta)
 		s.sendReply(Event{"type": "response.text.delta", "delta": event.delta})
 	case event.sentence != nil:
@@ -557,7 +634,9 @@ func (s *session) forgetUnheard() {
 	s.last, s.playingUntil = nil, time.Time{}
 }
 
+// warm opens connections that the next reply will need.
 func (s *session) warm() {
+	go s.engine.Chat.Warm(s.ctx)
 	if err := s.speaker.tts.Warm(s.ctx); err != nil && s.ctx.Err() == nil {
 		s.log.Warn("tts_warm_failed", "error", err)
 	}
